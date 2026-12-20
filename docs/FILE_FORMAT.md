@@ -50,8 +50,24 @@ cannot refer to the same page.
 A newly initialized header has `pageCount = 1`, `freeListHead = 0`,
 and `catalogRootPage = 0`.
 
+## Free pages
+
+A free page has type ID `4` and uses the common page CRC32C. The offsets
+below are relative to the start of the free page.
+
+| Offset | Size (bytes) | Field |
+| ---: | ---: | --- |
+| 8 | 8 | Next free page number, or `0` at the end of the list |
+| 16 | 4080 | Unused space, written as zeros |
+
+Page 0 stores the free-list head. If the head is `0`, the list is empty.
+Otherwise, each link must point to a free page in `1..pageCount-1`.
+The list must terminate without a cycle and cannot contain the catalog root.
+
+Freeing a page adds it to the head. Allocation removes the head before
+extending the file. Freeing a page does not reduce the page count.
+
 ## Layouts to document as they are implemented
 
-- Free pages and the free-list link
 - B+ tree internal and leaf payloads
 - WAL header and frames
