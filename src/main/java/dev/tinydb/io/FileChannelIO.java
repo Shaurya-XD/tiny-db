@@ -13,19 +13,22 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Set;
 
-/** Implements FileIO using a regular file on the local filesystem. */
 public final class FileChannelIO implements FileIO {
 
+  // stores the channel connected to the file
   private final FileChannel channel;
 
   private FileChannelIO(FileChannel channel) {
     this.channel = channel;
   }
 
-  /** Opens an existing file for reading and writing, or creates it if it is missing. */
+  // Opens an existing file for reading and writing, or creates it if it is missing.
   public static FileChannelIO open(Path path) throws IOException {
     var options = Set.of(READ, WRITE, CREATE);
 
+    // This checks whether the filesystem supports POSIX file attributes.
+    // POSIX is a standard used by Unix-like operating systems (Linux, macOS) for things like file
+    // permissions.
     if (path.getFileSystem().supportedFileAttributeViews().contains("posix")) {
       // Apply owner-only permissions at creation time, without changing existing files.
       var permissions =
