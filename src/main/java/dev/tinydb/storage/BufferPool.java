@@ -8,7 +8,7 @@ import java.util.Objects;
 /** Fixed-capacity, single-threaded cache of allocated data pages. */
 public final class BufferPool {
 
-  private final Pager pager;
+  private final Pager pager; // Reads database pages from the storage
   private final int capacity;
   private final Map<Long, Frame> frames = new HashMap<>();
 
@@ -143,10 +143,10 @@ public final class BufferPool {
     final long pageNumber;
     Page page;
 
-    private int pinCount = 1;
-    private boolean dirty;
-    private Frame previous;
-    private Frame next;
+    private int pinCount = 1; // Number of active references currently using this page.
+    private boolean dirty; // Whether the page has been modified.
+    private Frame previous; // For double linked list
+    private Frame next; // For double linked list
 
     private Frame(long pageNumber, Page page) {
       this.pageNumber = pageNumber;
