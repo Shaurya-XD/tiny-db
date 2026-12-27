@@ -71,3 +71,36 @@ extending the file. Freeing a page does not reduce the page count.
 
 - B+ tree internal and leaf payloads
 - WAL header and frames
+
+## B+ tree key encoding
+
+Keys are compared in unsigned lexicographic byte order.
+
+- `INTEGER` keys are eight big-endian bytes. The encoder flips the sign bit
+  before writing the bytes so unsigned byte order matches signed integer order.
+- `TEXT` keys are UTF-8. A zero byte is encoded as `00 FF`, and `00 00` ends
+  the component. Text sorts by UTF-8 byte order without locale rules.
+- A secondary-index key is the encoded indexed value followed by the encoded
+  primary key. The schema supplies the component types. The primary key
+  determines the order of entries with the same indexed value.
+
+  ## B+ tree slotted payload
+
+This layout is shared by B+ tree leaf and internal pages. Offsets in
+this section are relative to the start of the 4088-byte page payload.
+
+| Offset | Size (bytes) | Field |
+| ---: | ---: | --- |
+| 0 | 2 | Unsigned cell count |
+| 2 | 2 | Unsigned start of the cell area |
+| 4 | 8 | Nonnegative right link, with `0` representing an absent link |
+| 12 | 2 per cell | Unsigned cell offsets in strictly increasing key order |
+
+Each cell contains a 2-byte unsigned key length, a 2-byte unsigned value
+length, the encoded key, and the value bytes. The key is nonempty. The
+complete cell, including its length fields, is at most 960 bytes.
+
+The slot directory grows toward higher offsets and the cell area grows
+toward lower offsets. Live cells cannot overlap each other or the
+directory. Deletion removes a slot and can leave unused bytes in the cell
+area. Compaction packs the live cells and updates their slot offsets.

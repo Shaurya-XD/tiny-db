@@ -1,40 +1,42 @@
 # TinyDB Progress
 
-**Current phase** — Phase 0, setup  
-**Working branch** — `phase-0-setup`  
-**Next task** — Define the exception hierarchy and the `Config` record, then verify the complete Phase 0 build.
+- **Current phase** — Phase 2 closeout
+- **Working branch** — `phase-1-storage`
+- **Next milestone** — Phase 3 write-ahead log and transactions
 
 ## Verification log
 
 | Evidence | Result |
 | --- | --- |
 | Windows toolchain | Eclipse Temurin JDK and `javac` 21.0.13.1. Apache Maven 3.10.3 running on the same JDK. |
-| Local `mvn verify` | One passing smoke test and `BUILD SUCCESS` after the build checks were added. |
-| [GitHub Actions](https://github.com/Shaurya-XD/tiny-db/actions/workflows/ci.yml) | CI run #1 succeeded on Ubuntu for commit `334a5d1` on `phase-0-setup`. |
+| Phase 1 | GitHub Actions passed for buffer-pool commit `5442f9e`. The local build reported 45 passing tests. |
+| Phase 2 local reports | 82 passing tests, including six each for tree insertion, range scans, and deletion. |
+| Phase 2 randomized verification | A passing run of 100,000 operations against `TreeMap` was reported. The validator and randomized test source were absent from this checkout at closeout, so the run cannot be reproduced from this snapshot. |
+| [GitHub Actions](https://github.com/Shaurya-XD/tiny-db/actions/workflows/ci.yml) | Check the workflow for verification of the Phase 2 commits. |
 
 ## Phase 0 — Setup
 
 - [x] Install JDK 21+ and Maven. Set up the Maven project with JUnit 5, SpotBugs, Spotless, and JaCoCo.
 - [x] Create the GitHub repository and phase branch. Run `mvn verify` in GitHub Actions.
 - [x] Add `README.md`, `PROGRESS.md`, and an ADR template.
-- [ ] Define the exception hierarchy and a `Config` record with all limits.
+- [x] Define the exception hierarchy and a `Config` record with all limits.
 
 **Done when** — The complete Phase 0 changes pass `mvn verify` locally and in GitHub Actions.
 
 ## Phase 1 — I/O, pages, and buffer pool
 
-- [ ] Define `FileIO` and implement `FileChannelIO` with positional read/write loops, sync, size, and close.
-- [ ] Add a minimal in-memory `SimulatedDisk` for tests.
-- [ ] Define the CRC32C page format and header page. Implement the free list and `Pager`.
-- [ ] Implement `BufferPool` and `PageRef` with pin counts, dirty flags, and a handwritten LRU list.
+- [x] Define `FileIO` and implement `FileChannelIO` with positional read/write loops, sync, size, and close.
+- [x] Add a minimal in-memory `SimulatedDisk` for tests.
+- [x] Define the CRC32C page format and header page. Implement the free list and `Pager`.
+- [x] Implement `BufferPool` and `PageRef` with pin counts, dirty flags, and a handwritten LRU list.
 
 **Done when** — Read, write, eviction, and pinning tests pass. A flipped bit is detected as corruption. No pins leak.
 
 ## Phase 2 — B+ tree
 
-- [ ] Add order-preserving key encoding and a comparator. Build a slotted-page helper that validates offsets.
-- [ ] Implement leaf and internal nodes, `find`, insertion with splits, and root splitting in place.
-- [ ] Add range scans and deletion. Free empty pages without merging underfull pages.
+- [x] Add order-preserving key encoding and a comparator. Build a slotted-page helper that validates offsets.
+- [x] Implement leaf and internal nodes, `find`, insertion with splits, and root splitting in place.
+- [x] Add range scans and deletion. Free empty pages without merging underfull pages.
 - [ ] Implement `validate()` and compare randomized operations against `TreeMap`.
 
 **Done when** — At least 100,000 randomized operations match the reference model, and `validate()` passes after every batch.

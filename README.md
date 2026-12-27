@@ -4,7 +4,7 @@ TinyDB is a Java learning project to build a single-file, page-based database en
 
 ## Project status
 
-Phase 0 is in progress. The Maven build runs a JUnit 5 smoke test, checks Java formatting with Spotless, runs SpotBugs, and configures JaCoCo coverage reporting. GitHub Actions runs the build on Ubuntu with Temurin JDK 21.
+TinyDB currently has a file-backed storage layer with checksummed 4096-byte pages, a pager and free list, and a buffer pool with pinning and eviction. The B+ tree supports exact lookup, insertion with a stable root page number, ordered range scans, and deletion that returns empty pages to the free list. Tree mutations currently write through the pager. Phase 3 adds the write-ahead log, recovery, and transactions.
 
 See [PROGRESS.md](PROGRESS.md) for the roadmap, completed work, and verification evidence.
 
@@ -16,7 +16,7 @@ You need JDK 21 or newer and Apache Maven. The build targets Java 21. From the r
 mvn verify
 ```
 
-The command runs the tests and build checks. At the current stage, expect one passing smoke test and `BUILD SUCCESS`.
+The build runs the JUnit 5 suite, checks Java formatting with Spotless, runs SpotBugs, and generates a JaCoCo coverage report. GitHub Actions runs the same build on Ubuntu with Temurin JDK 21.
 
 ## Planned scope
 
