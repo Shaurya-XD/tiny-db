@@ -5,6 +5,7 @@ import dev.tinydb.common.CorruptionException;
 import dev.tinydb.storage.Page;
 import dev.tinydb.storage.PageType;
 import dev.tinydb.storage.Pager;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -225,6 +226,113 @@ public final class BTree {
 
     return 0;
   }
+
+  /** Validates the tree rooted here and the pager's free list. */
+  public void validate() {
+    validatePages();
+  }
+
+  /** Also verifies that every non-header page belongs to this tree or the free list. */
+  public void validateSingleTreeFile() {
+    long accountedFor = validatePages();
+    long expected = pager.header().pageCount() - 1;
+    if (accountedFor != expected) {
+      throw new CorruptionException(
+          "Database has unaccounted pages: expected "
+              + expected
+              + ", accounted for "
+              + accountedFor);
+    }
+  }
+
+  private long validatePages() {
+    Set<Long> seen = new HashSet<>();
+    ArrayDeque<ValidationFrame> pending = new ArrayDeque<>();
+    pending.push(new ValidationFrame(rootPage, 0, null, null));
+
+    int leafDepth = -1;
+    long expectedLeaf = 0;
+
+    while (!pending.isEmpty()) {
+      ValidationFrame frame = pending.pop();
+      long pageNumber = frame.pageNumber();
+      if (!seen.add(pageNumber)) {
+        throw new CorruptionException("B+ tree page is reachable more than once: " + pageNumber);
+      }
+
+      Page page = readNode(pageNumber);
+      if (page.type() == PageType.BTREE_INTERNAL) {
+        InternalNode node = InternalNode.decode(page, config);
+        pushChildren(pending, frame, node);
+        continue;
+      }
+
+      LeafNode leaf = LeafNode.decode(page, config);
+      if (leafDepth == -1) {
+        leafDepth = frame.depth();
+      } else {
+        if (frame.depth() != leafDepth) {
+          throw new CorruptionException("B+ tree leaves have different depths");
+        }
+        if (expectedLeaf != pageNumber) {
+          throw new CorruptionException(
+              "Leaf sibling link disagrees with tree order at " + pageNumber);
+        }
+      }
+
+      if (leaf.size() == 0) {
+        if (pageNumber != rootPage) {
+          throw new CorruptionException("Empty non-root leaf at page " + pageNumber);
+        }
+      } else {
+        // Decoding checked local key order, so only the endpoints need bound checks.
+        if ((frame.lower() != null && KeyEncoding.compare(leaf.keyAt(0), frame.lower()) < 0)
+            || (frame.upper() != null
+                && KeyEncoding.compare(leaf.keyAt(leaf.size() - 1), frame.upper()) >= 0)) {
+          throw new CorruptionException(
+              "Leaf key is outside its separator bounds at " + pageNumber);
+        }
+      }
+
+      expectedLeaf = leaf.rightSibling();
+    }
+
+    if (expectedLeaf != 0) {
+      throw new CorruptionException("Last leaf must end the sibling chain");
+    }
+
+    // One set catches free-list cycles and pages shared by the tree and free list.
+    long freePage = pager.header().freeListHead();
+    while (freePage != 0) {
+      if (!seen.add(freePage)) {
+        throw new CorruptionException("Repeated page in the tree or free list: " + freePage);
+      }
+      freePage = pager.freeSuccessor(freePage);
+    }
+
+    return seen.size();
+  }
+
+  private static void pushChildren(
+      ArrayDeque<ValidationFrame> pending, ValidationFrame frame, InternalNode node) {
+    byte[] upper = frame.upper();
+
+    // Push right to left so the stack visits leaves from left to right.
+    for (int i = node.separatorCount(); i >= 0; i--) {
+      byte[] lower = i == 0 ? frame.lower() : node.separatorAt(i - 1);
+      if (i > 0
+          && ((frame.lower() != null && KeyEncoding.compare(lower, frame.lower()) <= 0)
+              || (frame.upper() != null && KeyEncoding.compare(lower, frame.upper()) >= 0))) {
+        throw new CorruptionException(
+            "Internal separator is outside its inherited bounds at " + frame.pageNumber());
+      }
+
+      pending.push(new ValidationFrame(node.childAt(i), frame.depth() + 1, lower, upper));
+      upper = lower;
+    }
+  }
+
+  private record ValidationFrame(long pageNumber, int depth, byte[] lower, byte[] upper) {}
 
   private Descent descend(byte[] key) {
     List<BranchStep> branches = new ArrayList<>();

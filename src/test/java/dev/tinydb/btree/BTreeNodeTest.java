@@ -2,202 +2,130 @@ package dev.tinydb.btree;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.tinydb.common.Config;
 import dev.tinydb.common.CorruptionException;
-import dev.tinydb.crash.SimulatedDisk;
-import dev.tinydb.io.FileChannelIO;
-import dev.tinydb.io.FileIO;
 import dev.tinydb.storage.PageType;
-import dev.tinydb.storage.Pager;
-import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
-import java.util.Random;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
-class BTreeTest {
+class BTreeNodeTest {
 
   private static final Config CONFIG = Config.defaults();
 
-  @TempDir Path tempDir;
-
   @Test
-  void findsPresentKeysAndDistinguishesEmptyValuesFromMissingKeys() throws IOException {
-    try (FileIO file = new SimulatedDisk()) {
-      BTree tree = BTree.create(Pager.open(file), CONFIG);
-      assertTrue(tree.find(key(4)).isEmpty());
+  void leafRoundTripsEntriesAndItsSibling() {
+    LeafNode leaf = LeafNode.empty(CONFIG);
+    assertEquals(0L, leaf.rightSibling());
 
-      tree.insert(key(4), new byte[0]);
-      tree.insert(key(-3), new byte[] {12});
+    leaf.setRightSibling(9);
+    assertTrue(leaf.tryInsert(key(20), new byte[] {7}));
+    assertTrue(leaf.tryInsert(key(10), new byte[0]));
 
-      assertArrayEquals(new byte[0], tree.find(key(4)).orElseThrow());
-      assertArrayEquals(new byte[] {12}, tree.find(key(-3)).orElseThrow());
-      assertTrue(tree.find(key(5)).isEmpty());
-    }
-  }
-
-  @Test
-  void leafRootSplitKeepsTheRootNumberAndLinksTheNewLeaves() throws IOException {
-    try (FileIO file = new SimulatedDisk()) {
-      Pager pager = Pager.open(file);
-      BTree tree = BTree.create(pager, CONFIG);
-      long root = tree.rootPageNumber();
-      byte[] value = new byte[948];
-
-      for (long i = 1; i <= 4; i++) {
-        tree.insert(key(i), value);
-      }
-      assertEquals(PageType.BTREE_LEAF, pager.readPage(root).type());
-
-      tree.insert(key(5), value);
-
-      assertEquals(root, tree.rootPageNumber());
-      InternalNode branch = InternalNode.decode(pager.readPage(root), CONFIG);
-      assertEquals(1, branch.separatorCount());
-      long leftNumber = branch.childAt(0);
-      long rightNumber = branch.childAt(1);
-
-      // The root is a parent now, and both leaf halves live on other pages.
-      assertTrue(leftNumber != root && rightNumber != root && leftNumber != rightNumber);
-
-      LeafNode left = LeafNode.decode(pager.readPage(leftNumber), CONFIG);
-      LeafNode right = LeafNode.decode(pager.readPage(rightNumber), CONFIG);
-      assertEquals(rightNumber, left.rightSibling());
-      assertEquals(0L, right.rightSibling());
-      assertArrayEquals(right.keyAt(0), branch.separatorAt(0));
-      assertEquals(rightNumber, branch.childFor(branch.separatorAt(0)));
-
-      for (long i = 1; i <= 5; i++) {
-        assertArrayEquals(value, tree.find(key(i)).orElseThrow());
-      }
-    }
+    LeafNode decoded = LeafNode.decode(leaf.toPage(), CONFIG);
+    assertEquals(2, decoded.size());
+    assertEquals(9L, decoded.rightSibling());
+    assertArrayEquals(key(10), decoded.keyAt(0));
+    assertArrayEquals(new byte[0], decoded.find(key(10)).orElseThrow());
+    assertArrayEquals(new byte[] {7}, decoded.find(key(20)).orElseThrow());
+    assertTrue(decoded.find(key(15)).isEmpty());
   }
 
   @Test
-  void propagatesInternalSplitsAndFindsShuffledKeys() throws IOException {
-    try (FileIO file = new SimulatedDisk()) {
-      Pager pager = Pager.open(file);
-      BTree tree = BTree.create(pager, CONFIG);
-      long root = tree.rootPageNumber();
+  void leafDeletionOnlyRemovesTheMatchingKey() {
+    LeafNode leaf = LeafNode.empty(CONFIG);
+    assertTrue(leaf.tryInsert(key(10), new byte[] {1}));
+    assertTrue(leaf.tryInsert(key(20), new byte[] {2}));
 
-      List<Integer> order = new ArrayList<>();
-      for (int i = 0; i < 120; i++) {
-        order.add(i);
-      }
-      Collections.shuffle(order, new Random(42));
-
-      // Wide keys fill internal pages too, so this exercises root growth past two levels.
-      for (int number : order) {
-        tree.insert(wideKey(number), value(number));
-      }
-
-      assertEquals(root, tree.rootPageNumber());
-      InternalNode branch = InternalNode.decode(pager.readPage(root), CONFIG);
-      assertEquals(PageType.BTREE_INTERNAL, pager.readPage(branch.childAt(0)).type());
-
-      for (int i = 0; i < 120; i++) {
-        assertArrayEquals(value(i), tree.find(wideKey(i)).orElseThrow(), "key " + i);
-      }
-      assertTrue(tree.find(wideKey(120)).isEmpty());
-
-      // Check sibling links across the splits as well as lookup through the branches.
-      long leafPage = branch.childAt(0);
-      while (pager.readPage(leafPage).type() == PageType.BTREE_INTERNAL) {
-        leafPage = InternalNode.decode(pager.readPage(leafPage), CONFIG).childAt(0);
-      }
-
-      int expected = 0;
-      long leavesVisited = 0;
-      while (leafPage != 0) {
-        assertTrue(++leavesVisited < pager.header().pageCount(), "leaf chain must terminate");
-        LeafNode leaf = LeafNode.decode(pager.readPage(leafPage), CONFIG);
-        for (int i = 0; i < leaf.size(); i++) {
-          assertArrayEquals(wideKey(expected++), leaf.keyAt(i));
-        }
-        leafPage = leaf.rightSibling();
-      }
-      assertEquals(120, expected);
-    }
+    assertTrue(leaf.delete(key(10)));
+    assertFalse(leaf.delete(key(10)));
+    assertEquals(1, leaf.size());
+    assertArrayEquals(key(20), leaf.keyAt(0));
+    assertArrayEquals(new byte[] {2}, leaf.valueAt(0));
   }
 
   @Test
-  void reopensARealFileUsingTheOriginalRootNumber() throws IOException {
-    Path path = tempDir.resolve("tree.tdb");
-    long root;
+  void internalNodeRoutesEqualityRightAfterMiddleAndRightmostSplits() {
+    InternalNode node = InternalNode.withOnlyChild(4, CONFIG);
+    assertTrue(node.tryInsertSplit(key(20), 8)); // Children are 4, 8.
+    assertTrue(node.tryInsertSplit(key(10), 6)); // Children are 4, 6, 8.
+    assertTrue(node.tryInsertSplit(key(30), 9)); // Children are 4, 6, 8, 9.
 
-    try (FileIO file = FileChannelIO.open(path)) {
-      Pager pager = Pager.open(file);
-      BTree tree = BTree.create(pager, CONFIG);
-      root = tree.rootPageNumber();
-      for (int i = 0; i < 20; i++) {
-        tree.insert(wideKey(i), value(i));
-      }
-      pager.sync();
-    }
-
-    try (FileIO file = FileChannelIO.open(path)) {
-      BTree tree = BTree.open(Pager.open(file), root, CONFIG);
-
-      assertEquals(root, tree.rootPageNumber());
-      for (int i = 0; i < 20; i++) {
-        assertArrayEquals(value(i), tree.find(wideKey(i)).orElseThrow());
-      }
-    }
+    InternalNode decoded = InternalNode.decode(node.toPage(), CONFIG);
+    assertEquals(3, decoded.separatorCount());
+    assertArrayEquals(key(10), decoded.separatorAt(0));
+    assertArrayEquals(key(20), decoded.separatorAt(1));
+    assertEquals(4L, decoded.childFor(key(9)));
+    assertEquals(6L, decoded.childFor(key(10)));
+    assertEquals(6L, decoded.childFor(key(19)));
+    assertEquals(8L, decoded.childFor(key(20)));
+    assertEquals(9L, decoded.childFor(key(30)));
+    assertEquals(9L, decoded.childFor(key(100)));
   }
 
   @Test
-  void rejectsDuplicateAndOversizeCellsWithoutChangingTheTree() throws IOException {
-    try (FileIO file = new SimulatedDisk()) {
-      Pager pager = Pager.open(file);
-      BTree tree = BTree.create(pager, CONFIG);
-      tree.insert(key(7), new byte[] {1});
-      long pageCount = pager.header().pageCount();
+  void fullInternalNodeDoesNotChangeWhenItNeedsASplit() {
+    InternalNode node = InternalNode.withOnlyChild(1, CONFIG);
 
-      assertThrows(IllegalArgumentException.class, () -> tree.insert(key(7), new byte[] {2}));
-      assertThrows(
-          IllegalArgumentException.class,
-          () -> tree.insert(key(8), new byte[CONFIG.maxCellBytes()]));
-
-      assertEquals(pageCount, pager.header().pageCount());
-      assertArrayEquals(new byte[] {1}, tree.find(key(7)).orElseThrow());
-      assertTrue(tree.find(key(8)).isEmpty());
+    // A 256-byte key plus child pointer, lengths, and slot takes 270 bytes.
+    for (int i = 1; i <= 15; i++) {
+      assertTrue(node.tryInsertSplit(wideKey(i), i + 1L));
     }
+
+    byte[] before = node.toPage().encode();
+    assertFalse(node.tryInsertSplit(wideKey(16), 17));
+
+    assertArrayEquals(before, node.toPage().encode());
+    assertEquals(16L, node.childFor(wideKey(16)));
   }
 
   @Test
-  void rejectsCyclicAndOutOfRangeChildPointers() throws IOException {
-    try (FileIO file = new SimulatedDisk()) {
-      Pager pager = Pager.open(file);
-      BTree tree = BTree.create(pager, CONFIG);
-      long root = tree.rootPageNumber();
+  void rejectsInvalidSplitArguments() {
+    InternalNode node = InternalNode.withOnlyChild(4, CONFIG);
+    assertThrows(IllegalArgumentException.class, () -> node.tryInsertSplit(key(10), 0));
+    assertThrows(IllegalArgumentException.class, () -> node.tryInsertSplit(key(10), 4));
 
-      pager.writePage(root, InternalNode.withOnlyChild(root, CONFIG).toPage());
-      assertThrows(CorruptionException.class, () -> tree.find(key(1)));
-
-      long absent = pager.header().pageCount();
-      pager.writePage(root, InternalNode.withOnlyChild(absent, CONFIG).toPage());
-      assertThrows(CorruptionException.class, () -> tree.insert(key(1), new byte[0]));
-    }
+    assertTrue(node.tryInsertSplit(key(10), 6));
+    assertThrows(IllegalArgumentException.class, () -> node.tryInsertSplit(key(10), 8));
+    assertEquals(1, node.separatorCount());
   }
 
-  private static byte[] key(long number) {
-    return KeyEncoding.encodeLong(number);
+  @Test
+  void rejectsBadChildPointersEvenWhenSlottedLayoutIsValid() {
+    SlottedPage missingRightmost = SlottedPage.empty(PageType.BTREE_INTERNAL, CONFIG);
+    assertThrows(
+        CorruptionException.class, () -> InternalNode.decode(missingRightmost.toPage(), CONFIG));
+
+    SlottedPage shortPointer = SlottedPage.empty(PageType.BTREE_INTERNAL, CONFIG);
+    shortPointer.setRightLink(8);
+    assertTrue(shortPointer.tryInsert(key(20), new byte[] {4}));
+    assertThrows(
+        CorruptionException.class, () -> InternalNode.decode(shortPointer.toPage(), CONFIG));
+
+    SlottedPage zeroPointer = SlottedPage.empty(PageType.BTREE_INTERNAL, CONFIG);
+    zeroPointer.setRightLink(8);
+    assertTrue(zeroPointer.tryInsert(key(20), new byte[Long.BYTES]));
+    assertThrows(
+        CorruptionException.class, () -> InternalNode.decode(zeroPointer.toPage(), CONFIG));
   }
 
-  private static byte[] wideKey(int number) {
-    return KeyEncoding.encodeText("x".repeat(248) + (10_000 + number));
+  @Test
+  void rejectsReadingALeafAsABranchOrABranchAsALeaf() {
+    LeafNode leaf = LeafNode.empty(CONFIG);
+    InternalNode branch = InternalNode.withOnlyChild(4, CONFIG);
+
+    assertThrows(CorruptionException.class, () -> InternalNode.decode(leaf.toPage(), CONFIG));
+    assertThrows(CorruptionException.class, () -> LeafNode.decode(branch.toPage(), CONFIG));
   }
 
-  private static byte[] value(int number) {
-    byte[] value = new byte[680];
-    ByteBuffer.wrap(value).putInt(number);
-    return value;
+  private static byte[] key(long value) {
+    return KeyEncoding.encodeLong(value);
+  }
+
+  private static byte[] wideKey(int value) {
+    // The 254 ASCII bytes plus the terminator fill the default 256-byte key limit.
+    return KeyEncoding.encodeText("x".repeat(253) + (char) ('A' + value));
   }
 }
