@@ -1,7 +1,7 @@
 name: CI
 
+# Defines when the workflow runs
 on:
-  # Check branch pushes and pull requests targeting main.
   push:
   pull_request:
     branches: [main]

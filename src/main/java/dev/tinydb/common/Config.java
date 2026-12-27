@@ -23,7 +23,7 @@ public record Config(
     Synchronous synchronous) {
 
   // Four cells at this ceiling leave 256 bytes on a v1 page for page metadata.
-  private static final int MAX_V1_CELL_BYTES = 960;
+  public static final int MAX_V1_CELL_BYTES = 960;
 
   /** Controls whether commits and checkpoints request durable storage. */
   public enum Synchronous {

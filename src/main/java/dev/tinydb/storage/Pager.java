@@ -177,7 +177,7 @@ public final class Pager {
     }
   }
 
-  private long freeSuccessor(long pageNumber) {
+  public long freeSuccessor(long pageNumber) {
     if (pageNumber == 0) {
       return 0;
     }
