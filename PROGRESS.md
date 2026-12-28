@@ -1,8 +1,8 @@
 # TinyDB Progress
 
-- **Current phase** — Phase 2 closeout
-- **Working branch** — `phase-1-storage`
-- **Next milestone** — Phase 3 write-ahead log and transactions
+- **Current phase** — Phase 3 closeout
+- **Working branch** — `phase-3-wal`
+- **Next milestone** — Phase 4 crash injection and recovery verification
 
 ## Verification log
 
@@ -10,9 +10,9 @@
 | --- | --- |
 | Windows toolchain | Eclipse Temurin JDK and `javac` 21.0.13.1. Apache Maven 3.10.3 running on the same JDK. |
 | Phase 1 | GitHub Actions passed for buffer-pool commit `5442f9e`. The local build reported 45 passing tests. |
-| Phase 2 local reports | 82 passing tests, including six each for tree insertion, range scans, and deletion. |
-| Phase 2 randomized verification | A passing run of 100,000 operations against `TreeMap` was reported. The validator and randomized test source were absent from this checkout at closeout, so the run cannot be reproduced from this snapshot. |
-| [GitHub Actions](https://github.com/Shaurya-XD/tiny-db/actions/workflows/ci.yml) | Check the workflow for verification of the Phase 2 commits. |
+| [Phase 2 CI](https://github.com/Shaurya-XD/tiny-db/actions/runs/52119758060) | 95 passing tests, including the restored validator and 100,000 seeded operations against `TreeMap`. |
+| Phase 3 local verification | 119 passing tests with zero failures, errors, or skips. Coverage includes WAL replay, rollback, checkpoints, and transaction lock timeouts. |
+| [GitHub Actions](https://github.com/Shaurya-XD/tiny-db/actions/workflows/ci.yml) | Branch verification runs. |
 
 ## Phase 0 — Setup
 
@@ -37,16 +37,16 @@
 - [x] Add order-preserving key encoding and a comparator. Build a slotted-page helper that validates offsets.
 - [x] Implement leaf and internal nodes, `find`, insertion with splits, and root splitting in place.
 - [x] Add range scans and deletion. Free empty pages without merging underfull pages.
-- [ ] Implement `validate()` and compare randomized operations against `TreeMap`.
+- [x] Implement `validate()` and compare randomized operations against `TreeMap`.
 
 **Done when** — At least 100,000 randomized operations match the reference model, and `validate()` passes after every batch.
 
 ## Phase 3 — WAL and transactions
 
-- [ ] Define the WAL header and frame format. Implement the writer and in-memory WAL index.
-- [ ] Implement the buffer pool → WAL → database read path, commit, and rollback.
-- [ ] Implement recovery on open, checkpointing, and the file lock.
-- [ ] Define transaction states and implement the reader-writer lock policy and timeouts.
+- [x] Define the WAL header and frame format. Implement the writer and in-memory WAL index.
+- [x] Implement the buffer pool → WAL → database read path, commit, and rollback for existing data pages.
+- [x] Implement recovery on open, explicit checkpointing, and the file lock.
+- [x] Define transaction states and implement the reader-writer lock policy and acquisition timeouts.
 
 **Done when** — Restart replays committed work, truncated WAL frames and bad checksums are handled, and lock timeouts work.
 

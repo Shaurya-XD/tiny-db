@@ -4,11 +4,13 @@ import static java.nio.file.StandardOpenOption.CREATE;
 import static java.nio.file.StandardOpenOption.READ;
 import static java.nio.file.StandardOpenOption.WRITE;
 
+import dev.tinydb.common.DatabaseBusyException;
 import java.io.EOFException;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.ClosedChannelException;
 import java.nio.channels.FileChannel;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Set;
@@ -37,6 +39,17 @@ public final class FileChannelIO implements FileIO {
     }
 
     return new FileChannelIO(FileChannel.open(path, options));
+  }
+
+  /** Acquires an exclusive lock that stays held until this channel closes. */
+  public void lockExclusive() throws IOException {
+    try {
+      if (channel.tryLock() == null) {
+        throw new DatabaseBusyException("Database file is already locked");
+      }
+    } catch (OverlappingFileLockException e) {
+      throw new DatabaseBusyException("Database file is already locked in this JVM");
+    }
   }
 
   @Override
@@ -76,6 +89,11 @@ public final class FileChannelIO implements FileIO {
   @Override
   public long size() throws IOException {
     return channel.size();
+  }
+
+  @Override
+  public void truncate(long size) throws IOException {
+    channel.truncate(size);
   }
 
   @Override

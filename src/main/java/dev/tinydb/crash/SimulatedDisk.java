@@ -64,6 +64,17 @@ public final class SimulatedDisk implements FileIO {
   }
 
   @Override
+  public void truncate(long size) throws IOException {
+    checkOpen();
+    if (size < 0) {
+      throw new IllegalArgumentException("File size cannot be negative");
+    }
+    if (size < data.length) {
+      data = Arrays.copyOf(data, (int) size);
+    }
+  }
+
+  @Override
   public void sync() throws IOException {
     checkOpen();
     // Phase 4 will use this call to make pending writes durable.

@@ -14,6 +14,9 @@ public interface FileIO extends Closeable {
   /** Returns the current file size in bytes. */
   long size() throws IOException;
 
+  /** Shrinks the file to the given size if needed. A larger size leaves it unchanged. */
+  void truncate(long size) throws IOException;
+
   /** Requests that file changes be flushed to underlying storage */
   void sync() throws IOException;
 

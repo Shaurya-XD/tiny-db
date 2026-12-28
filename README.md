@@ -1,12 +1,14 @@
 # TinyDB
 
-TinyDB is a Java learning project to build a single-file, page-based database engine. The planned engine uses a B+ tree for storage and a write-ahead log for atomic commits and crash recovery.
+TinyDB is a Java learning project for building a page-based database engine. It uses a single database file and a companion write-ahead log (WAL).
 
 ## Project status
 
-TinyDB currently has a file-backed storage layer with checksummed 4096-byte pages, a pager and free list, and a buffer pool with pinning and eviction. The B+ tree supports exact lookup, insertion with a stable root page number, ordered range scans, and deletion that returns empty pages to the free list. Tree mutations currently write through the pager. Phase 3 adds the write-ahead log, recovery, and transactions.
+TinyDB has checksummed 4096-byte pages, a pager and free list, and a buffer pool with pinning and eviction. The B+ tree supports exact lookup, stable-root insertion, range scans, and deletion with page reuse. Its tests include 100,000 seeded operations checked against `TreeMap`.
 
-See [PROGRESS.md](PROGRESS.md) for the roadmap, completed work, and verification evidence.
+The page transaction API supports committing and rolling back replacements of existing pages, recovery on open, and explicit checkpoints. Readers can overlap, and writes take an exclusive transaction lock with a configurable acquisition timeout. B+ tree mutations still write directly through the pager. Transactional page allocation and crash injection are future work.
+
+See [PROGRESS.md](PROGRESS.md) for verification and the roadmap, and [FILE_FORMAT.md](docs/FILE_FORMAT.md) for the page and WAL layouts.
 
 ## Build and test
 
