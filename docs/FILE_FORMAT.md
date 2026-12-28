@@ -67,11 +67,6 @@ The list must terminate without a cycle and cannot contain the catalog root.
 Freeing a page adds it to the head. Allocation removes the head before
 extending the file. Freeing a page does not reduce the page count.
 
-## Layouts to document as they are implemented
-
-- B+ tree internal and leaf payloads
-- WAL header and frames
-
 ## B+ tree key encoding
 
 Keys are compared in unsigned lexicographic byte order.
@@ -84,7 +79,7 @@ Keys are compared in unsigned lexicographic byte order.
   primary key. The schema supplies the component types. The primary key
   determines the order of entries with the same indexed value.
 
-  ## B+ tree slotted payload
+## B+ tree slotted payload
 
 This layout is shared by B+ tree leaf and internal pages. Offsets in
 this section are relative to the start of the 4088-byte page payload.
@@ -104,3 +99,32 @@ The slot directory grows toward higher offsets and the cell area grows
 toward lower offsets. Live cells cannot overlap each other or the
 directory. Deletion removes a slot and can leave unused bytes in the cell
 area. Compaction packs the live cells and updates their slot offsets.
+
+Leaf values contain row or index data. The right link points to the next leaf, with `0` ending the chain. Internal values are eight-byte child page numbers. The right link holds the last child, and an exact separator match routes to the child on its right.
+
+## Write-ahead log
+
+The WAL lives next to the database as `<database filename>.wal`. Multibyte fields use big-endian order.
+
+### Header
+
+| Offset | Size (bytes) | Field |
+| ---: | ---: | --- |
+| 0 | 4 | Magic `0x54445731`, ASCII `TDW1` |
+| 4 | 4 | Database page size, `4096` |
+| 8 | 8 | WAL generation salt |
+| 16 | 4 | Header CRC32C |
+
+### Frame
+
+Frames start after the 20-byte header and occupy 4124 bytes each. The following offsets are relative to the frame start.
+
+| Offset | Size (bytes) | Field |
+| ---: | ---: | --- |
+| 0 | 8 | Database page number |
+| 8 | 8 | Committed database page count, with `0` marking an intermediate frame |
+| 16 | 8 | WAL generation salt |
+| 24 | 4 | Frame CRC32C |
+| 28 | 4096 | Full database page image |
+
+The header and frame CRC32C calculations treat their own checksum fields as zero. Recovery retains complete transactions through the last valid commit marker and truncates trailing uncommitted or invalid frames. Checkpoint writes the latest committed image of each page, syncs the database, then resets the WAL with a new generation salt.

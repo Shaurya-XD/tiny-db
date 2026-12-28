@@ -1,37 +1,47 @@
 package dev.tinydb.storage;
 
+import dev.tinydb.common.StorageException;
 import dev.tinydb.common.TransactionTooLargeException;
+import dev.tinydb.wal.WriteAheadLog;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 
-/** Fixed-capacity, single-threaded cache of allocated data pages. */
+/** Fixed-capacity, single-threaded cache with one pending write set. */
 public final class BufferPool {
 
-  private final Pager pager; // Reads database pages from the storage
+  private final Pager pager;
+  private final WriteAheadLog wal;
   private final int capacity;
   private final Map<Long, Frame> frames = new HashMap<>();
 
   // Only clean, unpinned frames belong in this list.
   private Frame oldest;
   private Frame newest;
+  private boolean failed;
 
-  private BufferPool(Pager pager, int capacity) {
-    this.pager = pager;
-    this.capacity = capacity;
-  }
-
-  /** Creates an empty pool. Use Config.bufferPoolPages() for the configured capacity. */
-  public static BufferPool create(Pager pager, int capacity) {
-    Objects.requireNonNull(pager, "pager");
+  private BufferPool(Pager pager, WriteAheadLog wal, int capacity) {
+    this.pager = Objects.requireNonNull(pager, "pager");
+    this.wal = wal;
     if (capacity <= 0) {
       throw new IllegalArgumentException("Buffer pool capacity must be positive");
     }
-    return new BufferPool(pager, capacity);
+    this.capacity = capacity;
   }
 
-  /** Pins an allocated data page until the returned handle is closed. */
+  /** Creates a pager-backed pool for callers that use the Phase 1 API. */
+  public static BufferPool create(Pager pager, int capacity) {
+    return new BufferPool(pager, null, capacity);
+  }
+
+  /** Creates a pool that reads and commits page images through the WAL. */
+  public static BufferPool create(Pager pager, WriteAheadLog wal, int capacity) {
+    return new BufferPool(pager, Objects.requireNonNull(wal, "wal"), capacity);
+  }
+
+  /** Pins a data page until the returned handle is closed. */
   public PageRef pin(long pageNumber) {
+    checkUsable();
     Frame resident = frames.get(pageNumber);
     if (resident != null) {
       if (resident.pinCount == 0 && !resident.dirty) {
@@ -43,8 +53,8 @@ public final class BufferPool {
 
     Frame victim = victimForMiss();
 
-    // Validate the incoming page before dropping any existing frame.
-    Page page = pager.readPage(pageNumber);
+    // Read and validate the incoming page before evicting a cached page.
+    Page page = readCommittedPage(pageNumber);
     requireDataPage(page);
 
     if (victim != null) {
@@ -57,6 +67,50 @@ public final class BufferPool {
     return new PageRef(this, loaded);
   }
 
+  /**
+   * Commits the current write set. All page references must be closed first. Frames become clean
+   * only after the WAL reports that its sync succeeded.
+   */
+  public void commit() {
+    checkUsable();
+    assertNoPins();
+    if (wal == null) {
+      throw new IllegalStateException("Commit requires a WAL-backed buffer pool");
+    }
+
+    Map<Long, Page> dirtyPages = new HashMap<>();
+    for (Frame frame : frames.values()) {
+      if (frame.dirty) {
+        dirtyPages.put(frame.pageNumber, frame.page);
+      }
+    }
+    if (dirtyPages.isEmpty()) {
+      return;
+    }
+
+    try {
+      // The WAL can already contain a newer committed page count than the disk header.
+      long pageCount = Math.max(pager.header().pageCount(), wal.committedPageCount());
+      wal.commit(dirtyPages, pageCount);
+    } catch (StorageException e) {
+      // A failed WAL sync can leave the transaction's outcome uncertain.
+      failed = true;
+      throw e;
+    }
+
+    for (Frame frame : frames.values()) {
+      if (frame.dirty) {
+        frame.dirty = false;
+        appendMostRecent(frame);
+      }
+    }
+  }
+
+  /** Drops the current write set. All page references must be closed first. */
+  public void rollback() {
+    discardDirtyPages();
+  }
+
   /** Fails if any caller still holds a pin. */
   public void assertNoPins() {
     for (Frame frame : frames.values()) {
@@ -67,12 +121,25 @@ public final class BufferPool {
     }
   }
 
-  /** Drops uncommitted page images so future pins reload their original bytes. */
+  /** Drops uncommitted images so the next pin reloads committed data. */
   public void discardDirtyPages() {
+    checkUsable();
     assertNoPins();
 
-    // Dirty frames are absent from the eviction list, so only the map changes.
+    // Dirty frames are outside the eviction list. Removing them only changes the map.
     frames.values().removeIf(frame -> frame.dirty);
+  }
+
+  /** Requires a settled write set before the database file is checkpointed. */
+  void assertCheckpointReady() {
+    checkUsable();
+    assertNoPins();
+
+    for (Frame frame : frames.values()) {
+      if (frame.dirty) {
+        throw new IllegalStateException("Commit or roll back dirty pages before checkpointing");
+      }
+    }
   }
 
   void replace(Frame frame, Page page) {
@@ -85,6 +152,20 @@ public final class BufferPool {
     frame.pinCount--;
     if (frame.pinCount == 0 && !frame.dirty) {
       appendMostRecent(frame);
+    }
+  }
+
+  private Page readCommittedPage(long pageNumber) {
+    if (wal == null) {
+      return pager.readPage(pageNumber);
+    }
+    return wal.readCommittedPage(pageNumber).orElseGet(() -> pager.readPage(pageNumber));
+  }
+
+  private void checkUsable() {
+    if (failed) {
+      throw new StorageException(
+          "Buffer pool is unusable after a failed commit. Reopen the WAL and buffer pool.");
     }
   }
 
@@ -143,10 +224,10 @@ public final class BufferPool {
     final long pageNumber;
     Page page;
 
-    private int pinCount = 1; // Number of active references currently using this page.
-    private boolean dirty; // Whether the page has been modified.
-    private Frame previous; // For double linked list
-    private Frame next; // For double linked list
+    private int pinCount = 1;
+    private boolean dirty;
+    private Frame previous;
+    private Frame next;
 
     private Frame(long pageNumber, Page page) {
       this.pageNumber = pageNumber;
