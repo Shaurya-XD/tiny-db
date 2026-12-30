@@ -6,7 +6,9 @@ TinyDB is a Java learning project for building a page-based database engine. It 
 
 TinyDB has checksummed 4096-byte pages, a pager and free list, and a buffer pool with pinning and eviction. The B+ tree supports exact lookup, stable-root insertion, range scans, and deletion with page reuse. Its tests include 100,000 seeded operations checked against `TreeMap`.
 
-The page transaction API supports committing and rolling back replacements of existing pages, recovery on open, and explicit checkpoints. Readers can overlap, and writes take an exclusive transaction lock with a configurable acquisition timeout. B+ tree mutations still write directly through the pager. Transactional page allocation and crash injection are future work.
+The page transaction API supports committing and rolling back replacements of existing pages, recovery on open, and explicit checkpoints. Readers can overlap, and writes take an exclusive transaction lock with a configurable acquisition timeout. B+ tree mutations still write directly through the pager. Transactional page allocation is future work.
+
+The crash harness checks recovery of two-page commits in an existing B+ tree. It covers 2,400 seeded trials, 160 single-crash boundary cases, and 28 cases with a second crash during recovery. The full local suite passed 124 tests.
 
 See [PROGRESS.md](PROGRESS.md) for verification and the roadmap, and [FILE_FORMAT.md](docs/FILE_FORMAT.md) for the page and WAL layouts.
 

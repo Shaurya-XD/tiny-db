@@ -1,8 +1,8 @@
 # TinyDB Progress
 
-- **Current phase** — Phase 3 closeout
-- **Working branch** — `phase-3-wal`
-- **Next milestone** — Phase 4 crash injection and recovery verification
+- **Current phase** — Phase 4 closeout
+- **Working branch** — `phase-4-crash-harness`
+- **Next milestone** — Phase 5 SQL front end
 
 ## Verification log
 
@@ -12,6 +12,7 @@
 | Phase 1 | GitHub Actions passed for buffer-pool commit `5442f9e`. The local build reported 45 passing tests. |
 | [Phase 2 CI](https://github.com/Shaurya-XD/tiny-db/actions/runs/52119758060) | 95 passing tests, including the restored validator and 100,000 seeded operations against `TreeMap`. |
 | Phase 3 local verification | 119 passing tests with zero failures, errors, or skips. Coverage includes WAL replay, rollback, checkpoints, and transaction lock timeouts. |
+| Phase 4 local verification | 124 passing tests with zero failures, errors, or skips. Crash recovery passed 2,400 seeded trials (`0x7D34A21B`), 160 single-crash boundary cases, and 28 double-crash recovery cases, plus two disk behavior tests. |
 | [GitHub Actions](https://github.com/Shaurya-XD/tiny-db/actions/workflows/ci.yml) | Branch verification runs. |
 
 ## Phase 0 — Setup
@@ -52,8 +53,8 @@
 
 ## Phase 4 — Crash harness
 
-- [ ] Extend `SimulatedDisk` with durable and pending writes, torn writes, and crash injection at selected writes or syncs.
-- [ ] Run randomized workloads against a reference model and check recovered state after each simulated crash.
+- [x] Add a test-only `CrashDisk` with durable and pending writes, torn writes, and crash injection after selected writes, truncates, and syncs.
+- [x] Compare recovered two-page updates against a `TreeMap` reference and validate the B+ tree after recovery. Exercise a second crash during replay.
 
 **Done when** — Thousands of crash-injection iterations pass and any discovered bugs have regression coverage.
 
